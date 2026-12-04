@@ -440,6 +440,7 @@ export const IPC = {
   // Window management
   HIDE_WINDOW: 'clod:hide-window',
   WINDOW_SHOWN: 'clod:window-shown',
+  ACTIVATE_APP: 'clod:activate-app',
   SET_IGNORE_MOUSE_EVENTS: 'clod:set-ignore-mouse-events',
   CURSOR_POINT: 'clod:cursor-point',
 

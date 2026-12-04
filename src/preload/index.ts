@@ -226,4 +226,8 @@ const api: ClodAPI = {
   openSetup: (target) => ipcRenderer.send(IPC.OPEN_SETUP, target),
 }
 
+// Clicking Clod makes it the active app, so ⌘V and friends reach it rather
+// than the app behind (see src/main/focused-keys.ts).
+window.addEventListener('mousedown', () => ipcRenderer.send(IPC.ACTIVATE_APP), true)
+
 contextBridge.exposeInMainWorld('clod', api)
