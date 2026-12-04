@@ -64,6 +64,10 @@
         {
           "from": "dist-native/clod-selection",
           "to": "Helpers/clod-selection"
+        },
+        {
+          "from": "dist-native/clod-keys",
+          "to": "Helpers/clod-keys"
         }
       ],
       "minimumSystemVersion": "13.0"

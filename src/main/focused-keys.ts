@@ -11,13 +11,18 @@
  * behind and leaves it needing a click before you can type in it again, so
  * that was tried and dropped.)
  *
- * So while Clod's window has the keyboard, the edit keys and Clod's own
- * shortcuts are claimed as system hotkeys, and given back the moment Clod
- * loses focus. With some apps behind Clod (Word) a key then also arrives
- * through Clod's Edit menu, so both paths go through runEdit, which runs a
- * command once however many ways it arrives.
+ * So while Clod's window has the keyboard, the edit keys go through the
+ * clod-keys helper (native/keys), which takes them before any app sees them,
+ * and Clod's own shortcuts are claimed as system hotkeys. Both are given back
+ * the moment Clod loses focus. If the helper can't run, the edit keys are
+ * claimed as hotkeys too, which mostly works but can let a paste through to
+ * the app behind as well. A key can also arrive through Clod's Edit menu, so
+ * every path goes through runEdit, which runs a command once.
  */
-import { BaseWindow, BrowserWindow, globalShortcut, Menu, WebContents } from 'electron'
+import { app, BaseWindow, BrowserWindow, globalShortcut, Menu, WebContents } from 'electron'
+import { ChildProcess, spawn } from 'child_process'
+import { existsSync } from 'fs'
+import { join } from 'path'
 import { log as _log } from './logger'
 
 function log(msg: string): void {
@@ -35,6 +40,8 @@ const EDIT_KEYS: Array<[string, EditCommand, string]> = [
   ['Command+Shift+V', 'pasteAndMatchStyle', 'Paste and Match Style'],
   ['Command+A', 'selectAll', 'Select All'],
 ]
+
+const COMMANDS = new Set<string>(EDIT_KEYS.map(([, command]) => command))
 
 const lastRun = new Map<EditCommand, number>()
 function runEdit(wc: WebContents, command: EditCommand): void {
@@ -68,6 +75,64 @@ export function setAppMenu(): void {
   ]))
 }
 
+let keysHelper: ChildProcess | null = null
+let helperReady = false
+let helperTarget: WebContents | null = null
+let quitting = false
+
+function keysHelperPath(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, '..', 'Helpers', 'clod-keys')
+    : join(app.getAppPath(), 'dist-native', 'clod-keys')
+}
+
+/** Start clod-keys; it says "ready", or "unavailable" without Accessibility. */
+function startKeysHelper(onReady: () => void): void {
+  const path = keysHelperPath()
+  if (!existsSync(path)) { log('clod-keys is missing; using hotkeys for edit keys'); return }
+  const child = spawn(path, [], { stdio: ['pipe', 'pipe', 'ignore'] })
+  keysHelper = child
+  let buffered = ''
+  child.stdout!.on('data', (chunk: Buffer) => {
+    buffered += chunk.toString()
+    let nl: number
+    while ((nl = buffered.indexOf('\n')) >= 0) {
+      const line = buffered.slice(0, nl).trim()
+      buffered = buffered.slice(nl + 1)
+      if (line === 'ready') { helperReady = true; log('clod-keys ready'); onReady() }
+      else if (line === 'unavailable') log('clod-keys has no Accessibility permission; using hotkeys for edit keys')
+      else if (COMMANDS.has(line) && helperTarget && !helperTarget.isDestroyed()) runEdit(helperTarget, line as EditCommand)
+    }
+  })
+  child.on('exit', (code) => {
+    const wasReady = helperReady
+    helperReady = false
+    keysHelper = null
+    lastHover = null
+    if (quitting) return
+    // It stopped unexpectedly: try again shortly (it exits when it can't run at all).
+    if (wasReady) { log(`clod-keys stopped (${code}); restarting`); setTimeout(() => startKeysHelper(onReady), 2000) }
+  })
+  child.on('error', (err) => log(`clod-keys failed to start: ${err.message}`))
+  child.stdin!.on('error', () => {})
+}
+
+function sendHelper(msg: string): void {
+  if (helperReady && keysHelper?.stdin?.writable) keysHelper.stdin.write(msg + '\n')
+}
+
+function tellHelper(on: boolean): void {
+  sendHelper(on ? 'on' : 'off')
+}
+
+let lastHover: boolean | null = null
+/** Whether the pointer is over Clod's visible UI (clicks there give Clod the keyboard). */
+export function setKeysHover(over: boolean): void {
+  if (over === lastHover) return
+  lastHover = over
+  sendHelper(over ? 'hover 1' : 'hover 0')
+}
+
 /**
  * @param appKeys Clod's own shortcuts as [accelerator, action], read each
  *   time the window gains focus so changes made in Settings apply.
@@ -77,6 +142,8 @@ export function claimKeysWhileFocused(win: BrowserWindow, appKeys: () => Array<[
   let held: string[] = []
 
   const release = (): void => {
+    tellHelper(false)
+    lastHover = null
     for (const accel of held) { try { globalShortcut.unregister(accel) } catch {} }
     held = []
   }
@@ -84,8 +151,10 @@ export function claimKeysWhileFocused(win: BrowserWindow, appKeys: () => Array<[
   const claim = (): void => {
     release()
     const wc = win.webContents
+    helperTarget = wc
+    tellHelper(true)
     const keys: Array<[string, () => void]> = [
-      ...EDIT_KEYS.map(([accel, command]): [string, () => void] => [accel, () => runEdit(wc, command)]),
+      ...(helperReady ? [] : EDIT_KEYS.map(([accel, command]): [string, () => void] => [accel, () => runEdit(wc, command)])),
       ...appKeys(),
     ]
     const failed: string[] = []
@@ -100,6 +169,10 @@ export function claimKeysWhileFocused(win: BrowserWindow, appKeys: () => Array<[
     }
     if (failed.length) log(`Couldn't claim ${failed.join(', ')}`)
   }
+
+  // Once the helper is up, switch over to it if Clod already has the keyboard.
+  startKeysHelper(() => { if (win.isFocused()) claim() })
+  app.on('will-quit', () => { quitting = true; tellHelper(false); keysHelper?.kill() })
 
   win.on('focus', claim)
   win.on('blur', release)

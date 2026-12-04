@@ -17,7 +17,7 @@ import { IPC } from '../shared/types'
 import { APP_SHORTCUTS, matchesAccelerator, resolveShortcuts, type AppShortcutId } from '../shared/shortcuts'
 import { forkWithoutExchange } from './claude/transcript-edit'
 import type { Attachment, RunOptions, NormalizedEvent, EnrichedError, SessionLoadMessage, MenuItemSpec } from '../shared/types'
-import { claimKeysWhileFocused, setAppMenu } from './focused-keys'
+import { claimKeysWhileFocused, setAppMenu, setKeysHover } from './focused-keys'
 import { registerOptionDoubleTap, restartOptionDoubleTap, stopOptionDoubleTap } from './option-double-tap'
 import { getSettings, saveSettings, watchSettings, publishState, settingsFileExisted } from './settings-file'
 import { BASE_WINDOW_WIDTH, BASE_WINDOW_HEIGHT, overlaySize, validPresetWidth, windowSizeFor } from '../shared/layout'
@@ -536,6 +536,7 @@ ipcMain.on(IPC.SET_IGNORE_MOUSE_EVENTS, (event, ignore: boolean, options?: { for
   const win = BrowserWindow.fromWebContents(event.sender)
   if (win && !win.isDestroyed()) {
     win.setIgnoreMouseEvents(ignore, options || {})
+    if (win === mainWindow) setKeysHover(!ignore)
   }
 })
 

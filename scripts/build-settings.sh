@@ -13,6 +13,7 @@ VERSION="$(node -p "require('./package.json').version")"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
+SDKS="$(dirname "$(xcrun --show-sdk-path)")"
 echo "Compiling ${NAME}…"
 compile_settings() {
   xcrun swiftc -O -parse-as-library \
@@ -26,7 +27,6 @@ compile_settings() {
 # If the default SDK fails, try the other installed SDKs, newest first.
 if ! compile_settings 2>/tmp/clod-settings-build.log; then
   built=""
-  SDKS="$(dirname "$(xcrun --show-sdk-path)")"
   for sdk in $(ls -d "$SDKS"/MacOSX[0-9]*.sdk 2>/dev/null | sort -V -r); do
     echo "  Default SDK failed; trying $(basename "$sdk")…"
     if compile_settings -sdk "$sdk" 2>/dev/null; then built=1; break; fi
@@ -65,3 +65,14 @@ echo "Compiling clod-selection…"
 xcrun swiftc -O -target arm64-apple-macos13.0 -o dist-native/clod-selection native/selection/main.swift
 codesign --force --sign - dist-native/clod-selection >/dev/null 2>&1 || true
 echo "Built dist-native/clod-selection"
+
+# Helper that keeps ⌘V and the other edit keys away from the app behind Clod.
+echo "Compiling clod-keys…"
+if ! xcrun swiftc -O -target arm64-apple-macos13.0 -o dist-native/clod-keys native/keys/main.swift 2>/dev/null; then
+  for sdk in $(ls -d "$SDKS"/MacOSX[0-9]*.sdk 2>/dev/null | sort -V -r); do
+    xcrun swiftc -O -target arm64-apple-macos13.0 -sdk "$sdk" -o dist-native/clod-keys native/keys/main.swift 2>/dev/null && break
+  done
+fi
+test -x dist-native/clod-keys
+codesign --force --sign - dist-native/clod-keys >/dev/null 2>&1 || true
+echo "Built dist-native/clod-keys"
