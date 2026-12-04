@@ -13,6 +13,10 @@ export interface ClodAPI {
   closeTab(tabId: string): Promise<void>
   selectDirectory(): Promise<string | null>
   openExternal(url: string): Promise<boolean>
+  /** Whether a path in a reply (relative to the tab's folder) is a real file or folder */
+  pathExists(path: string, cwd: string): Promise<boolean>
+  /** Show a file in Finder (a folder opens); false if it isn't there */
+  revealPath(path: string, cwd: string): Promise<boolean>
   openInTerminal(sessionId: string | null, projectPath?: string): Promise<boolean>
   attachFiles(): Promise<Attachment[] | null>
   /** Attachments for files dropped onto Clod (folders are skipped) */
@@ -101,6 +105,8 @@ const api: ClodAPI = {
   closeTab: (tabId) => ipcRenderer.invoke(IPC.CLOSE_TAB, tabId),
   selectDirectory: () => ipcRenderer.invoke(IPC.SELECT_DIRECTORY),
   openExternal: (url) => ipcRenderer.invoke(IPC.OPEN_EXTERNAL, url),
+  pathExists: (path, cwd) => ipcRenderer.invoke(IPC.PATH_EXISTS, path, cwd),
+  revealPath: (path, cwd) => ipcRenderer.invoke(IPC.REVEAL_PATH, path, cwd),
   openInTerminal: (sessionId, projectPath) => ipcRenderer.invoke(IPC.OPEN_IN_TERMINAL, { sessionId, projectPath }),
   attachFiles: () => ipcRenderer.invoke(IPC.ATTACH_FILES),
   attachPaths: (paths) => ipcRenderer.invoke(IPC.ATTACH_PATHS, paths),

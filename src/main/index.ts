@@ -17,6 +17,7 @@ import { IPC } from '../shared/types'
 import { APP_SHORTCUTS, matchesAccelerator, resolveShortcuts, type AppShortcutId } from '../shared/shortcuts'
 import { forkWithoutExchange } from './claude/transcript-edit'
 import type { Attachment, RunOptions, NormalizedEvent, EnrichedError, SessionLoadMessage, MenuItemSpec } from '../shared/types'
+import { looksLikePath, resolvePath } from '../shared/file-paths'
 import { claimKeysWhileFocused, setAppMenu, setKeysHover } from './focused-keys'
 import { registerOptionDoubleTap, restartOptionDoubleTap, stopOptionDoubleTap } from './option-double-tap'
 import { getSettings, saveSettings, watchSettings, publishState, settingsFileExisted } from './settings-file'
@@ -1063,6 +1064,21 @@ ipcMain.handle(IPC.SELECT_DIRECTORY, async () => {
     ? await dialog.showOpenDialog(options)
     : await dialog.showOpenDialog(mainWindow, options)
   return result.canceled ? null : result.filePaths[0]
+})
+
+// File paths in replies: whether one exists, and showing it in Finder.
+function replyPath(path: unknown, cwd: unknown): string | null {
+  if (typeof path !== 'string' || !looksLikePath(path)) return null
+  const full = resolvePath(path, typeof cwd === 'string' ? cwd : '~', homedir())
+  return existsSync(full) ? full : null
+}
+ipcMain.handle(IPC.PATH_EXISTS, (_e, path: unknown, cwd: unknown) => replyPath(path, cwd) !== null)
+ipcMain.handle(IPC.REVEAL_PATH, async (_e, path: unknown, cwd: unknown) => {
+  const full = replyPath(path, cwd)
+  if (!full) return false
+  if (statSync(full).isDirectory()) await shell.openPath(full)
+  else shell.showItemInFolder(full)
+  return true
 })
 
 ipcMain.handle(IPC.OPEN_EXTERNAL, async (_event, url: string) => {

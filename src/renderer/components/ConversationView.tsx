@@ -20,6 +20,7 @@ import { FolderRequestCard } from './FolderRequestCard'
 import { useColors, useThemeStore } from '../theme'
 import { overlaySize } from '../../shared/layout'
 import type { Message } from '../../shared/types'
+import { looksLikePath } from '../../shared/file-paths'
 
 // ─── Constants ───
 
@@ -690,6 +691,53 @@ function ImageCard({ src, alt, colors }: { src?: string; alt?: string; colors: R
   )
 }
 
+// ─── File paths in replies: click to show in Finder ───
+
+const pathChecks = new Map<string, Promise<boolean>>()
+function pathExists(path: string, cwd: string): Promise<boolean> {
+  const key = `${cwd}\0${path}`
+  let check = pathChecks.get(key)
+  if (!check) {
+    check = window.clod.pathExists(path, cwd).catch(() => false)
+    pathChecks.set(key, check)
+    // A file Claude is about to create may not exist yet: check again later.
+    check.then((ok) => { if (!ok) setTimeout(() => pathChecks.delete(key), 3000) })
+  }
+  return check
+}
+
+function useWorkingDirectory(): string {
+  return useSessionStore((s) => s.tabs.find((t) => t.id === s.activeTabId)?.workingDirectory || '~')
+}
+
+/** Inline code that names a real file or folder becomes a link to it in Finder. */
+function InlineCode({ className, children, node: _node, ...rest }: any) {
+  const colors = useColors()
+  const cwd = useWorkingDirectory()
+  const text = typeof children === 'string' ? children : Array.isArray(children) && children.every((c) => typeof c === 'string') ? children.join('') : null
+  const candidate = !className && text !== null && !text.includes('\n') && looksLikePath(text) ? text : null
+  const [exists, setExists] = useState(false)
+  useEffect(() => {
+    if (!candidate) { setExists(false); return }
+    let live = true
+    pathExists(candidate, cwd).then((ok) => { if (live) setExists(ok) })
+    return () => { live = false }
+  }, [candidate, cwd])
+  if (!candidate || !exists) return <code className={className} {...rest}>{children}</code>
+  return (
+    <code
+      {...rest}
+      role="link"
+      title="Show in Finder"
+      className="cursor-pointer underline decoration-dotted underline-offset-2"
+      style={{ textDecorationColor: colors.accent }}
+      onClick={() => { window.clod.revealPath(candidate, cwd) }}
+    >
+      {children}
+    </code>
+  )
+}
+
 // ─── Assistant Message (memoized — only re-renders when content changes) ───
 
 const AssistantMessage = React.memo(function AssistantMessage({
@@ -702,17 +750,27 @@ const AssistantMessage = React.memo(function AssistantMessage({
   canDelete?: boolean
 }) {
   const colors = useColors()
+  const cwd = useWorkingDirectory()
+  const cwdRef = useRef(cwd)
+  cwdRef.current = cwd
 
   const markdownComponents = useMemo(() => ({
     pre: ({ children }: any) => <CodeBlock>{children}</CodeBlock>,
     table: ({ children }: any) => <TableScrollWrapper>{children}</TableScrollWrapper>,
+    code: InlineCode,
     a: ({ href, children }: any) => (
       <button
         type="button"
         className="underline decoration-dotted underline-offset-2 cursor-pointer"
         style={{ color: colors.accent }}
         onClick={() => {
-          if (href) window.clod.openExternal(String(href))
+          if (!href) return
+          const target = String(href)
+          // A link to a file ("[app.ts](src/app.ts:12)" or file://...) shows it in Finder.
+          const file = target.startsWith('file://') ? decodeURIComponent(target.slice(7))
+            : !/^[a-z][a-z0-9+.-]*:/i.test(target) && !target.startsWith('#') ? decodeURIComponent(target) : null
+          if (file) window.clod.revealPath(file, cwdRef.current)
+          else window.clod.openExternal(target)
         }}
       >
         {children}

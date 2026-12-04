@@ -407,6 +407,8 @@ export const IPC = {
   CLOSE_TAB: 'clod:close-tab',
   SELECT_DIRECTORY: 'clod:select-directory',
   OPEN_EXTERNAL: 'clod:open-external',
+  PATH_EXISTS: 'clod:path-exists',
+  REVEAL_PATH: 'clod:reveal-path',
   OPEN_IN_TERMINAL: 'clod:open-in-terminal',
   ATTACH_PATHS: 'clod:attach-paths',
   ATTACH_FILES: 'clod:attach-files',
