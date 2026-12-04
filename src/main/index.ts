@@ -17,7 +17,7 @@ import { IPC } from '../shared/types'
 import { APP_SHORTCUTS, matchesAccelerator, resolveShortcuts, type AppShortcutId } from '../shared/shortcuts'
 import { forkWithoutExchange } from './claude/transcript-edit'
 import type { Attachment, RunOptions, NormalizedEvent, EnrichedError, SessionLoadMessage, MenuItemSpec } from '../shared/types'
-import { activateWhileFocused, setAppMenu } from './focused-keys'
+import { claimKeysWhileFocused, setAppMenu } from './focused-keys'
 import { registerOptionDoubleTap, restartOptionDoubleTap, stopOptionDoubleTap } from './option-double-tap'
 import { getSettings, saveSettings, watchSettings, publishState, settingsFileExisted } from './settings-file'
 import { BASE_WINDOW_WIDTH, BASE_WINDOW_HEIGHT, overlaySize, validPresetWidth, windowSizeFor } from '../shared/layout'
@@ -252,9 +252,13 @@ function createWindow(): void {
     event.preventDefault()
     runAppShortcut(hit.id)
   })
-  // ⌘ keys only reach Clod when Clod is the active app (see focused-keys.ts).
+  // ⌘ keys never reach that listener when the app behind Clod has a menu
+  // item for them (⌘V, ⌘C, ⌘W...), so claim them while Clod has the keyboard.
   setAppMenu()
-  activateWhileFocused(mainWindow)
+  claimKeysWhileFocused(mainWindow, () => {
+    const shortcuts = resolveShortcuts(getSettings().shortcuts)
+    return APP_SHORTCUTS.map((s): [string, () => void] => [shortcuts[s.id], () => runAppShortcut(s.id)])
+  })
 
   // If the overlay's process crashes, bring it back and offer to report it.
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
