@@ -18,7 +18,7 @@ import { APP_SHORTCUTS, matchesAccelerator, resolveShortcuts, type AppShortcutId
 import { forkWithoutExchange } from './claude/transcript-edit'
 import type { Attachment, RunOptions, NormalizedEvent, EnrichedError, SessionLoadMessage, MenuItemSpec } from '../shared/types'
 import { looksLikePath, resolvePath } from '../shared/file-paths'
-import { claimKeysWhileFocused, setAppMenu, setKeysHover } from './focused-keys'
+import { claimKeysWhileFocused, isOnCurrentSpace, setAppMenu, setKeysHover } from './focused-keys'
 import { registerOptionDoubleTap, restartOptionDoubleTap, stopOptionDoubleTap } from './option-double-tap'
 import { getSettings, saveSettings, watchSettings, publishState, settingsFileExisted } from './settings-file'
 import { BASE_WINDOW_WIDTH, BASE_WINDOW_HEIGHT, overlaySize, validPresetWidth, windowSizeFor } from '../shared/layout'
@@ -431,6 +431,10 @@ function showWindow(source = 'unknown'): void {
   if (lastWindowBounds) {
     mainWindow.setBounds(lastWindowBounds)
   }
+  if (!mainWindow.isVisibleOnAllWorkspaces()) {
+    log(`showWindow(${source}): not on all desktops after show; setting it again`)
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  }
   mainWindow.webContents.focus()
   broadcast(IPC.WINDOW_SHOWN)
   if (SPACES_DEBUG) scheduleToggleSnapshots(toggleId, 'show')
@@ -465,12 +469,22 @@ function toggleWindow(source = 'unknown'): void {
   // Lets the overlay retire its first-run "double-tap to show or hide" tip.
   if (source.startsWith('double-tap') || source.startsWith('shortcut')) broadcast(IPC.HOTKEY_USED)
 
-  if (mainWindow.isVisible()) {
-    mainWindow.hide()
+  if (!mainWindow.isVisible()) { showWindow(source); return }
+  // Open, but maybe on another desktop: macOS sometimes leaves Clod on one
+  // desktop instead of all of them. Then the toggle should bring it here, not
+  // hide it where you can't see it.
+  const win = mainWindow
+  isOnCurrentSpace(win).then((here) => {
+    if (win.isDestroyed() || !win.isVisible()) return
+    if (here === false) {
+      log(`Toggle: Clod was open on another desktop (allWs=${win.isVisibleOnAllWorkspaces()}); bringing it here`)
+      win.hide()
+      showWindow(source)
+      return
+    }
+    win.hide()
     if (SPACES_DEBUG) scheduleToggleSnapshots(toggleId, 'hide')
-  } else {
-    showWindow(source)
-  }
+  })
 }
 
 ipcMain.on(IPC.HIDE_WINDOW, () => {

@@ -100,6 +100,11 @@ function startKeysHelper(onReady: () => void): void {
       const line = buffered.slice(0, nl).trim()
       buffered = buffered.slice(nl + 1)
       if (line === 'ready') { helperReady = true; log('clod-keys ready'); onReady() }
+      else if (line.startsWith('onscreen ')) {
+        const [, id, shown] = line.split(' ')
+        const waiter = onscreenWaiters.get(id)
+        if (waiter) { onscreenWaiters.delete(id); waiter(shown === '1') }
+      }
       else if (line === 'unavailable') log('clod-keys has no Accessibility permission; using hotkeys for edit keys')
       else if (COMMANDS.has(line) && helperTarget && !helperTarget.isDestroyed()) runEdit(helperTarget, line as EditCommand)
     }
@@ -123,6 +128,22 @@ function sendHelper(msg: string): void {
 
 function tellHelper(on: boolean): void {
   sendHelper(on ? 'on' : 'off')
+}
+
+const onscreenWaiters = new Map<string, (shown: boolean) => void>()
+
+/**
+ * Whether a window is showing on the desktop (Space) in front, or null if
+ * that can't be told (helper not running, or no answer in time).
+ */
+export function isOnCurrentSpace(win: BrowserWindow): Promise<boolean | null> {
+  const id = /^window:(\d+):/.exec(win.getMediaSourceId())?.[1]
+  if (!id || !helperReady) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { onscreenWaiters.delete(id); resolve(null) }, 300)
+    onscreenWaiters.set(id, (shown) => { clearTimeout(timer); resolve(shown) })
+    sendHelper(`onscreen ${id}`)
+  })
 }
 
 let lastHover: boolean | null = null

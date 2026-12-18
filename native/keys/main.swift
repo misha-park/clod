@@ -10,7 +10,8 @@
 //
 // Clod says (on stdin) "on" when its window takes the keyboard, "off" when it
 // loses it or hides, and "hover 1"/"hover 0" as the pointer moves on and off
-// its visible UI. Electron doesn't always notice the keyboard moving between
+// its visible UI. It also answers "onscreen <window number>" with whether
+// that window is showing on the desktop (Space) in front. Electron doesn't always notice the keyboard moving between
 // Clod and the app behind, so clicks decide too: a click on Clod's UI means
 // Clod has the keyboard, and a click anywhere else means it doesn't.
 import AppKit
@@ -73,7 +74,13 @@ Thread {
       case "off": enabled = false; hover = false
       case "hover 1": hover = true
       case "hover 0": hover = false
-      default: break
+      default:
+        // "onscreen <window number>": is that window showing on the current desktop?
+        if msg.hasPrefix("onscreen "), let id = Int(msg.dropFirst(9)) {
+          let shown = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
+            .contains { ($0[kCGWindowNumber as String] as? Int) == id }
+          print("onscreen \(id) \(shown ? 1 : 0)")
+        }
       }
     }
   }
